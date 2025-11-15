@@ -11,6 +11,7 @@ import type {
 export const SETTINGS = {
 	EXPERIMENT_TEMPLATE: "Experiment Template",
 	EXPERIMENT_FOLDER: "Experiment Folder",
+	PROJECT_FOLDER: "Project Folder",
 	EXPERIMENT_ID_TEMPLATE: "Experiment ID Template",
 	BOOK_NUMBER: "Book Number",
 	AUTHOR_INITIALS: "Author Initials",
@@ -37,7 +38,7 @@ export function sanitizeFileName(title: string): string {
 	);
 }
 
-async function validateAndCollectInputs(
+async function validateInputs(
 	{ app, quickAddApi, abort, obsidian }: QuickAddParams,
 	settings: Settings,
 ) {
@@ -51,6 +52,7 @@ async function validateAndCollectInputs(
 	}
 
 	const exptFolder = settings[SETTINGS.EXPERIMENT_FOLDER] as string;
+	const projectFolder = settings[SETTINGS.PROJECT_FOLDER] as string;
 
 	/** Validate title template string. */
 	const exptIdTemplate = settings[SETTINGS.EXPERIMENT_ID_TEMPLATE] as string;
@@ -75,6 +77,7 @@ async function validateAndCollectInputs(
 		templateFile: templateFile as TFile,
 		exptIdTemplate,
 		exptFolder,
+		projectFolder,
 		authorInitials,
 		bookNumber,
 	};
@@ -130,6 +133,21 @@ async function getNextExperimentNumber(
 	return max + 1;
 }
 
+function getProjects(
+	app: App,
+	obsidian: typeof import("obsidian"),
+	projectFolder: string,
+): TFile[] {
+	const folder = app.vault.getAbstractFileByPath(projectFolder);
+	if (!folder || !(folder instanceof obsidian.TFolder)) {
+		throw new Error(`Invalid project folder: ${projectFolder}!`);
+	}
+
+	return folder.children.filter(
+		(f): f is TFile => f instanceof obsidian.TFile && f.extension === "md",
+	);
+}
+
 /** Main QuickAdd script entry point. */
 async function main(params: QuickAddParams, settings: Settings): Promise<any> {
 	const { app, quickAddApi, abort, obsidian } = params;
@@ -139,9 +157,10 @@ async function main(params: QuickAddParams, settings: Settings): Promise<any> {
 		templateFile,
 		exptIdTemplate,
 		exptFolder,
+		projectFolder,
 		authorInitials,
 		bookNumber,
-	} = await validateAndCollectInputs(params, settings);
+	} = await validateInputs(params, settings);
 
 	const nextExptNumber = await getNextExperimentNumber(
 		obsidian,
@@ -173,6 +192,14 @@ async function main(params: QuickAddParams, settings: Settings): Promise<any> {
 
 	const exptTitle = exptDesc ? `${exptId} ${exptDesc}` : exptId;
 
+	const projects = getProjects(app, obsidian, projectFolder);
+	const projectDisplayItems = projects.map((f) => f.basename);
+	const project = await quickAddApi.suggester(
+		projectDisplayItems,
+		projects,
+		"Project?",
+	);
+
 	const template = await app.vault.read(templateFile);
 
 	const formattedExpt = await quickAddApi.format(template, {
@@ -180,6 +207,7 @@ async function main(params: QuickAddParams, settings: Settings): Promise<any> {
 		initials: authorInitials,
 		book: bookNumber,
 		number: exptNumber,
+		project: project.basename,
 	});
 
 	const exptFileName = `${sanitizeFileName(exptTitle)}.md`;
@@ -211,6 +239,12 @@ module.exports = {
 				defaultValue: "",
 				placeholder: "Experiment folder",
 				description: "Path of the folder to save experiments to.",
+			},
+			[SETTINGS.PROJECT_FOLDER]: {
+				type: "text",
+				defaultValue: "",
+				placeholder: "Project folder",
+				description: "Path of the folder project files are saved in.",
 			},
 			[SETTINGS.EXPERIMENT_ID_TEMPLATE]: {
 				type: "text",
