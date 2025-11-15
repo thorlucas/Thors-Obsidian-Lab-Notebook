@@ -1,5 +1,11 @@
 import type { QuickAddApi, QuickAddParams } from "./quickadd";
-import type { App, TFile } from "obsidian";
+import type {
+	MetadataCache,
+	TFile,
+	TFolder,
+	App,
+	TAbstractFile,
+} from "obsidian";
 
 /** Centralized setting keys (typed string literals). */
 export const SETTINGS = {
@@ -59,17 +65,10 @@ async function validateAndCollectInputs(
 
 	/** Required: book number. */
 	const bookNumber =
-		(settings[SETTINGS.BOOK_NUMBER] as string) ||
-		(await quickAddApi.inputPrompt("Book number?"));
+		Number(settings[SETTINGS.BOOK_NUMBER] as string) ||
+		Number(await quickAddApi.inputPrompt("Book number?"));
 	if (!bookNumber) {
 		abort("Book number is required!");
-	}
-
-	/** Required: experiment number. */
-	const exptNumber =
-		(await quickAddApi.inputPrompt("Experiment number?", "123")) || "";
-	if (!exptNumber) {
-		abort("Experiment number is required!");
 	}
 
 	return {
@@ -78,8 +77,57 @@ async function validateAndCollectInputs(
 		exptFolder,
 		authorInitials,
 		bookNumber,
-		exptNumber,
 	};
+}
+
+function getExperimentProperties(
+	file: TFile,
+	metadataCache: MetadataCache,
+): {
+	book: number;
+	number: number;
+} | null {
+	const cache = metadataCache.getFileCache(file);
+	const frontmatter = cache?.frontmatter;
+
+	if (!frontmatter) return null;
+
+	return {
+		book: Number(frontmatter.book),
+		number: Number(frontmatter.number),
+	};
+}
+
+async function getNextExperimentNumber(
+	obsidian: typeof import("obsidian"),
+	app: App,
+	exptFolder: string,
+	bookNumber: number,
+): Promise<number> {
+	const { TFolder, TFile } = obsidian;
+	const folder = app.vault.getAbstractFileByPath(exptFolder);
+	if (!folder || !(folder instanceof TFolder)) {
+		throw new Error(`Experiment folder not found: ${exptFolder}!`);
+	}
+
+	const metadataCache = app.metadataCache;
+
+	const children = folder.children.filter(
+		(f): f is TFile => f instanceof TFile && f.extension === "md",
+	);
+
+	let max = 0;
+
+	for (const file of children) {
+		const childProps = getExperimentProperties(file, metadataCache);
+		if (childProps?.book == bookNumber) {
+			if (childProps.number > max) {
+				max = childProps.number;
+			}
+		}
+	}
+
+	return max + 1;
 }
 
 /** Main QuickAdd script entry point. */
@@ -93,8 +141,23 @@ async function main(params: QuickAddParams, settings: Settings): Promise<any> {
 		exptFolder,
 		authorInitials,
 		bookNumber,
-		exptNumber,
 	} = await validateAndCollectInputs(params, settings);
+
+	const nextExptNumber = await getNextExperimentNumber(
+		obsidian,
+		app,
+		exptFolder,
+		bookNumber,
+	);
+
+	/** Required: experiment number. */
+	const exptNumber = Number(
+		await quickAddApi.inputPrompt(
+			"Experiment number?",
+			String(nextExptNumber),
+			String(nextExptNumber),
+		),
+	);
 
 	/** Coded experiment ID, e.g. TC-1-123 */
 	const exptId = await quickAddApi.format(exptIdTemplate, {
@@ -114,7 +177,7 @@ async function main(params: QuickAddParams, settings: Settings): Promise<any> {
 
 	const formattedExpt = await quickAddApi.format(template, {
 		title: exptId,
-		intials: authorInitials,
+		initials: authorInitials,
 		book: bookNumber,
 		number: exptNumber,
 	});
