@@ -1,11 +1,11 @@
-import { describe } from "node:test";
 import type { QuickAddApi, QuickAddParams } from "./quickadd";
-import type { App } from "obsidian";
+import type { App, TFile } from "obsidian";
 
 /** Centralized setting keys (typed string literals). */
 export const SETTINGS = {
 	EXPERIMENT_TEMPLATE: "Experiment Template",
-	EXPERIMENT_TITLE_TEMPALTE: "Experiment Title Template",
+	EXPERIMENT_FOLDER: "Experiment Folder",
+	EXPERIMENT_ID_TEMPLATE: "Experiment ID Template",
 	BOOK_NUMBER: "Book Number",
 	AUTHOR_INITIALS: "Author Initials",
 } as const;
@@ -17,6 +17,19 @@ export type SettingKey = (typeof SETTINGS)[keyof typeof SETTINGS];
 export type Settings = {
 	[K in SettingKey]: string | boolean;
 };
+
+/** Sanitize a title into a safe Obsidian filename (keeps whitespace). */
+export function sanitizeFileName(title: string): string {
+	return (
+		title
+			// strip illegal filename chars
+			.replace(/[\/\\:*?"<>|]/g, "")
+			// strip control characters
+			.replace(/[\u0000-\u001F\u007F]/g, "")
+			// trim only ends, preserve internal whitespace
+			.trim()
+	);
+}
 
 async function validateAndCollectInputs(
 	{ app, quickAddApi, abort, obsidian }: QuickAddParams,
@@ -31,9 +44,11 @@ async function validateAndCollectInputs(
 		abort(`Template not found: ${templatePath}`);
 	}
 
+	const exptFolder = settings[SETTINGS.EXPERIMENT_FOLDER] as string;
+
 	/** Validate title template string. */
-	const titleTemplate = settings[SETTINGS.EXPERIMENT_TITLE_TEMPALTE] as string;
-	if (!titleTemplate) {
+	const exptIdTemplate = settings[SETTINGS.EXPERIMENT_ID_TEMPLATE] as string;
+	if (!exptIdTemplate) {
 		abort("A title template is required!");
 	}
 
@@ -58,8 +73,9 @@ async function validateAndCollectInputs(
 	}
 
 	return {
-		templateFile,
-		titleTemplate,
+		templateFile: templateFile as TFile,
+		exptIdTemplate,
+		exptFolder,
 		authorInitials,
 		bookNumber,
 		exptNumber,
@@ -67,25 +83,51 @@ async function validateAndCollectInputs(
 }
 
 /** Main QuickAdd script entry point. */
-async function main(params: QuickAddParams, settings: Settings): Promise<void> {
+async function main(params: QuickAddParams, settings: Settings): Promise<any> {
 	const { app, quickAddApi, abort, obsidian } = params;
 	const { Notice } = obsidian;
 
 	const {
 		templateFile,
-		titleTemplate,
+		exptIdTemplate,
+		exptFolder,
 		authorInitials,
 		bookNumber,
 		exptNumber,
 	} = await validateAndCollectInputs(params, settings);
 
-	const title = await quickAddApi.format(titleTemplate, {
+	/** Coded experiment ID, e.g. TC-1-123 */
+	const exptId = await quickAddApi.format(exptIdTemplate, {
 		initials: authorInitials,
 		book: bookNumber,
 		number: exptNumber,
 	});
 
-	new Notice(`${title}`);
+	/** Actual descriptive experiment title */
+	const exptDesc = await quickAddApi.inputPrompt(
+		"Experiment title / description",
+	);
+
+	const exptTitle = exptDesc ? `${exptId} ${exptDesc}` : exptId;
+
+	const template = await app.vault.read(templateFile);
+
+	const formattedExpt = await quickAddApi.format(template, {
+		title: exptId,
+		intials: authorInitials,
+		book: bookNumber,
+		number: exptNumber,
+	});
+
+	const exptFileName = `${sanitizeFileName(exptTitle)}.md`;
+	const filePath = `${exptFolder}/${exptFileName}`;
+
+	await app.vault.create(filePath, formattedExpt);
+
+	const newFile = app.vault.getAbstractFileByPath(filePath) as TFile;
+	await app.workspace.getLeaf().openFile(newFile);
+
+	return filePath;
 }
 
 /** QuickAdd script descriptor (entry + configurable options). */
@@ -101,12 +143,18 @@ module.exports = {
 				placeholder: "Experiment template file.",
 				description: "Path of the new experiment template.",
 			},
-			[SETTINGS.EXPERIMENT_TITLE_TEMPALTE]: {
+			[SETTINGS.EXPERIMENT_FOLDER]: {
+				type: "text",
+				defaultValue: "",
+				placeholder: "Experiment folder",
+				description: "Path of the folder to save experiments to.",
+			},
+			[SETTINGS.EXPERIMENT_ID_TEMPLATE]: {
 				type: "text",
 				defaultValue: "{{VALUE:initials}}-{{VALUE:book}}-{{VALUE:number}}",
 				placeholder: "{{VALUE:initials}}-{{VALUE:book}}-{{VALUE:number}}",
 				description:
-					"Template string for formatting the experiment title. `initials`, `book`, and `number` are passed in, as well as normal QuickAdd formatting variables.",
+					"Template string for formatting the experiment title id, e.g. TC-1-123. `initials`, `book`, and `number` are passed in, as well as normal QuickAdd formatting variables.",
 			},
 			[SETTINGS.AUTHOR_INITIALS]: {
 				type: "text",
