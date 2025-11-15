@@ -1,47 +1,39 @@
-import type { App, TFile, Notice } from "obsidian";
 import type { QuickAddParams } from "./quickadd";
+
+export const SETTINGS = {
+	BOOK_NUMBER: "Book Number",
+} as const;
+
+export type SettingKey = (typeof SETTINGS)[keyof typeof SETTINGS];
+
+export type Settings = {
+	[K in SettingKey]: string | boolean;
+};
 
 /**
  * Entry point for QuickAdd user scripts.
  * QuickAdd will call this default export with the params object.
  */
-export default async function main({
-	app,
-	quickAddApi,
-	obsidian,
-}: QuickAddParams): Promise<void> {
+async function main(
+	{ app, quickAddApi, obsidian }: QuickAddParams,
+	settings: Settings,
+): Promise<void> {
 	const { Notice } = obsidian;
-
-	// ---- prompt example ----
-	const book = await quickAddApi.inputPrompt("Which book?");
-	if (!book) {
-		// Optional: show a notice (typed via Obsidian API)
-		new Notice("Cancelled.");
-		return;
-	}
-
-	// ---- access vault ----
-	const allFiles: TFile[] = app.vault.getMarkdownFiles();
-
-	// (You'll add logic here to find next experiment number)
-	// const nextExp = computeNextExperiment(allFiles, book);
-
-	// ---- template load example ----
-	// const templatePath = "Templates/experiment.md";
-	// const templateContent = await app.vault.adapter.read(templatePath);
-
-	// ---- file creation example ----
-	// const newFilePath = `Lab/Experiments/EXP-${nextExp}-${book}.md`;
-	// await app.vault.create(newFilePath, templateContent);
-
-	// ---- open the file example ----
-	// const newFile = app.vault.getAbstractFileByPath(newFilePath);
-	// if (newFile instanceof TFile) {
-	//     const leaf = app.workspace.getLeaf(true);
-	//     await leaf.openFile(newFile);
-	// }
-
-	new Notice("Script!");
-
-	// Script done
+	new Notice(`Current book: ${settings[SETTINGS.BOOK_NUMBER]}`);
 }
+
+module.exports = {
+	entry: main,
+	settings: {
+		name: "New Experiment",
+		author: "Thor",
+		options: {
+			[SETTINGS.BOOK_NUMBER]: {
+				type: "text",
+				defaultValue: "",
+				placeholder: "Current book number",
+				description: "Current book that new experiments should be added to.",
+			},
+		},
+	},
+};
