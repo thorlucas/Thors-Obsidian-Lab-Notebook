@@ -1,0 +1,33 @@
+# --- Node ---
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+
+# --- TypeScript ---
+dist/
+*.tsbuildinfo
+
+# --- Obsidian / Symlinked Builds ---
+# ignore any hardlinked or copied output pointing back into the vault
+.obsidian/
+*.js.map
+
+# --- macOS ---
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+
+# --- Editors ---
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# --- Logs ---
+logs/
+*.log
+*.log.*

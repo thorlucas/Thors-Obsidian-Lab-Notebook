@@ -1,0 +1,14 @@
+{
+	"name": "obsidian-scripts",
+	"version": "0.0.1",
+	"type": "commonjs",
+	"scripts": {
+		"build": "tsc -p .",
+		"watch": "tsc -p . --watch"
+	},
+	"devDependencies": {
+		"@types/node": "^20.0.0",
+		"obsidian": "^1.10.3",
+		"typescript": "^5.4.0"
+	}
+}
